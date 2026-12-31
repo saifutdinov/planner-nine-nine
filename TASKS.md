@@ -1,6 +1,6 @@
 # TASKS
 
-## T-1 Stage 1: grid, editing, ticks, autosave, print - review (waits for the owner's look)
+## T-1 Stage 1: grid, editing, ticks, autosave, print - done, the look is approved
 Class R2. Branch `feature/planner`.
 
 Acceptance criteria:
@@ -14,9 +14,9 @@ Acceptance criteria:
 Result: `node --test` 9/9; 19 checks in headless Chrome passed (sync, reload, two tabs, broken data, hostile text,
 360 px, keyboard); PDF with all texts at the limit has 81 cells on page 1 and all 73 full texts.
 Open: a manual print from Safari; `reviewer` and `security-auditor` run once on the whole branch in T-2.
-Next: the owner approves the look, then T-2 starts with drag and drop.
 
-## T-2 Stage 2: drag and drop, block focus, links, counters, export/import, deploy - todo
+
+## T-2 Stage 2: drag and drop, block focus, links, counters, export/import, deploy - in-progress
 Class R3 (CI, tool pin). Depends on T-1.
 
 - Drag: task with task, sub-goal with sub-goal (whole block); everything else is rejected. Touch and keyboard too.
@@ -24,3 +24,8 @@ Class R3 (CI, tool pin). Depends on T-1.
 - JSON export and import (same format as storage) with a size cap, validation and an export reminder.
 - `pages.yml` (tests, then deploy of `site/`), `security.yml`, `mise.toml` with the Node version.
 - Gates: `reviewer` and `security-auditor` on the whole branch.
+
+Decided by the owner: text limit 600 characters, plain JavaScript (ADR 0001).
+Built: everything except CI. `node --test` 15/15, browser checks in Chrome pass.
+Blocked: `.github/workflows/*` and `mise.toml` need the owner's separate yes (R3 guard).
+Next: gates on the branch, then CI after the yes, then the owner creates the repository and pushes `main`.
