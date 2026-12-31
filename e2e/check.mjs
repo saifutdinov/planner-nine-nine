@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { emptyPlan, serialize, setDone, setText } from '../site/model.js';
+import { emptyPlan, serialize, setDone, setText, swap } from '../site/model.js';
 import { launch, sleep } from './browser.mjs';
 
 const KEY = 'planner-nine-nine:v1';
@@ -160,6 +160,33 @@ const checks = {
     await answer('Начать новый');
     assert.match(await stored(), /Новая цель/);
   },
+  async 'exporting does not hide that the plan is not saved'() {
+    await start('{broken');
+    await page.run(() => { HTMLAnchorElement.prototype.click = () => {}; document.getElementById('export').click(); });
+    assert.match(await status(), /Не сохранено/);
+    await edit(GOAL, 'Новая цель');
+    await page.run(() => document.getElementById('export').click());
+    assert.match(await status(), /Не сохранено/);
+    assert.equal(await page.run(() => localStorage.length), 1);
+  },
+  async 'an empty plan does not replace an unreadable one without a question'() {
+    await start(serialize(plan()));
+    await elsewhere((key) => localStorage.setItem(key, '{newer'), KEY);
+    await answer('Начать пустой');
+    assert.match(await question(), /не начнёте новый/);
+    await edit(GOAL, 'Новая цель');
+    assert.equal(await stored(), '{newer');
+    await answer('Начать новый');
+    assert.match(await stored(), /Новая цель/);
+  },
+  async 'leaving with a plan that could not be stored asks first'() {
+    const guarded = () => page.run(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    await start(serialize(plan()));
+    assert.equal(await guarded(), false);
+    await fillStorage();
+    await edit(GOAL, '!');
+    assert.equal(await guarded(), true);
+  },
   async 'an import can be undone even when nothing can be stored'() {
     await start(serialize(plan('Прежняя')));
     await fillStorage();
@@ -209,6 +236,25 @@ const checks = {
     await page.press(' ', 32);
     await sleep(SAVED);
     assert.equal(await stored(), serialize(plan()));
+  },
+  async 'a sub-goal changes places together with its tasks'() {
+    const next = plan();
+    [0, 1].forEach((k) => setText(next, { kind: 'sub', k }, `Подцель ${k}`));
+    await start(serialize(next));
+    await page.mouse('mousePressed', await page.middleOf(4));
+    await page.mouse('mouseMoved', await page.middleOf(9 + 4));
+    await page.mouse('mouseReleased', await page.middleOf(9 + 4), 0);
+    await sleep(SAVED);
+    swap(next, { kind: 'sub', k: 0 }, { kind: 'sub', k: 1 });
+    assert.equal(await stored(), serialize(next));
+  },
+  async 'tasks change places by touch'() {
+    await start(serialize(plan()));
+    await page.touch('touchStart', [await page.middleOf(0, '.grip')]);
+    await page.touch('touchMove', [await page.middleOf(1)]);
+    await page.touch('touchEnd', []);
+    await sleep(SAVED);
+    assert.equal(await stored(), swapped());
   },
   async 'a text that does not fit is printed in full after the grid'() {
     const next = plan();
@@ -267,8 +313,13 @@ const checks = {
 
 await writeFile(join(files, 'plan.json'), serialize(plan('Из файла')));
 const [part, parts] = (process.argv[2] ?? '1/1').split('/').map(Number);
+const chosen = Object.entries(checks).filter((_, n) => n % parts === part - 1);
 let failed = 0;
-for (const [name, check] of Object.entries(checks).filter((_, n) => n % parts === part - 1)) {
+if (chosen.length === 0) {
+  failed += 1;
+  console.log('FAILED no such part: use 1/3, 2/3 and 3/3, or nothing for all checks');
+}
+for (const [name, check] of chosen) {
   try {
     await check();
     console.log(`ok     ${name}`);

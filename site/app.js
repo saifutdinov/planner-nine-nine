@@ -127,7 +127,11 @@ function ask(stored) {
   } else if (stored !== null && isEmpty(plan)) {
     notice('Сохранённый план не читается. Пока вы не начнёте новый, он останется в браузере.', [rescue, ['Начать новый', keep]]);
   } else {
-    const choices = [['Сохранить этот', keep], ['Начать пустой', () => adopt(emptyPlan(), stored)]];
+    const startEmpty = () => {
+      adopt(emptyPlan(), stored);
+      if (stored !== null) ask(stored); // clearing the screen is not yet a yes to losing the stored value
+    };
+    const choices = [['Сохранить этот', keep], ['Начать пустой', startEmpty]];
     if (stored === null) notice('Сохранённый план стёрт. Здесь он ещё цел.', choices);
     else notice('Сохранённый план не читается. Здесь он ещё цел.', [...choices, rescue]);
   }
@@ -496,11 +500,15 @@ function download(text, name) {
 }
 
 function exportFile() {
+  if (asking && isEmpty(plan)) { // nothing to export yet, the question is about the stored plan
+    $('notice').querySelector('button').focus();
+    return;
+  }
   save();
   const now = new Date();
   const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
   download(serialize(plan), `planner-9x9-${day}.json`);
-  if (dirty) return; // the status already says that the plan is not stored
+  if (dirty || asking) return; // the status already says that the plan is not stored
   try {
     localStorage.setItem(COPY_KEY, JSON.stringify({ at: now.getTime(), stale: false }));
   } catch { /* the file is on its way, only the note about it is not kept */ }
