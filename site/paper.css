@@ -1,0 +1,20 @@
+/* Linked with media="print". app.js switches it on for a moment before printing to find the texts that do not fit. */
+@page { size: A4 landscape; margin: 8mm; }
+
+* { print-color-adjust: exact; -webkit-print-color-adjust: exact; transition: none !important; }
+body { display: block; min-height: 0; padding: 0; background: none; }
+header, #notice, #card { display: none; }
+
+/* A4 minus the margins; on other paper the width follows the page. */
+#grid { width: 281mm; max-width: none; height: 188mm; min-height: 0; }
+@media print { #grid { width: 100%; } }
+
+.text { display: flex; font-size: max(6.5pt, var(--size)); }
+.empty .text { visibility: hidden; }
+.cut::after { display: block; content: "см. далее"; font-size: 6pt; text-decoration: none; }
+.cell.task::before { display: none !important; }
+.tick { display: block; }
+
+#details { display: block; break-before: page; columns: 2; column-gap: 10mm; font-size: 9.5pt; }
+#details h2 { margin: 0 0 2mm; font-size: 11pt; color: var(--tone, var(--ink)); break-after: avoid; overflow-wrap: anywhere; }
+#details p { margin: 0 0 3mm; white-space: pre-line; overflow-wrap: anywhere; }

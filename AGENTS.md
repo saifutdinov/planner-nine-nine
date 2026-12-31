@@ -6,6 +6,7 @@ A static page for a 9x9 goal planner: one goal, 8 sub-goals, 64 tasks. Work item
 - `site/` is the whole published page. Nothing outside it is deployed.
 - `site/model.js`: pure logic (plan, cell addressing, serialization). No DOM, no storage.
 - `site/app.js`: DOM, storage, printing.
+- `site/paper.css`: the printed page; `app.js` also switches it on for a moment to find texts that do not fit.
 - `test/`: `node --test`, covers `model.js`.
 
 ## Rules

@@ -336,13 +336,11 @@ function fillDetails(cut) {
 }
 
 addEventListener('beforeprint', () => {
-  root.classList.add('paper');
+  $('paper').media = 'all';
   fillDetails(measure(cells));
+  $('paper').media = 'print';
 });
-addEventListener('afterprint', () => {
-  root.classList.remove('paper');
-  measure(cells);
-});
+addEventListener('afterprint', () => measure(cells));
 $('print').onclick = () => print();
 
 /* ---------- start ---------- */
@@ -350,4 +348,4 @@ $('print').onclick = () => print();
 build();
 load();
 refreshAll();
-new ResizeObserver(() => { if (!root.classList.contains('paper')) measure(cells); }).observe(grid);
+new ResizeObserver(() => measure(cells)).observe(grid);

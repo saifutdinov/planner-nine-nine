@@ -129,6 +129,7 @@ button:disabled { visibility: hidden; }
 .goal .text, .sub .text { font-weight: 600; text-align: center; hyphens: manual; }
 .goal:not(.long) .text { --size: 10cqw; }
 .goal.short .text { --size: 13cqw; }
+@container (max-width: 110px) { .goal .text, .sub .text { hyphens: auto; } }
 .empty .text { font-weight: 400; color: var(--ink-soft); }
 .sub.empty .text { color: var(--tone); }
 
@@ -239,25 +240,7 @@ button:disabled { visibility: hidden; }
   .task.done::before { background: var(--tone); }
 }
 
-/* Paper: app.js puts the class on <html> before printing and measures the texts with it */
-.paper #grid { width: 281mm; max-width: none; height: 188mm; min-height: 0; flex: none; }
-.paper .empty .text { visibility: hidden; }
-.paper .text { display: flex; font-size: max(6.5pt, var(--size)); }
-.paper .cut::after { display: block; content: "см. далее"; font-size: 6pt; text-decoration: none; }
-.paper .task::before { display: none; }
-.paper .tick { display: block; }
-.paper .empty .tick { display: none; }
-
-@page { size: A4 landscape; margin: 8mm; }
-@media print {
-  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; transition: none !important; }
-  body { display: block; padding: 0; background: none; }
-  header, #notice, #card { display: none; }
-  .paper #grid { width: 100%; }
-  #details { break-before: page; columns: 2; column-gap: 10mm; font-size: 9.5pt; }
-  #details h2 { font-size: 11pt; color: var(--tone, var(--ink)); margin: 0 0 2mm; break-after: avoid; overflow-wrap: anywhere; }
-  #details p { margin: 0 0 3mm; white-space: pre-line; overflow-wrap: anywhere; }
-}
-@media screen { #details { display: none; } }
+/* Printed only: see paper.css */
+#details { display: none; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
