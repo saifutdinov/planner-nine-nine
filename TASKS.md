@@ -1,6 +1,6 @@
 # TASKS
 
-## T-1 Stage 1: grid, editing, ticks, autosave, print - in-progress
+## T-1 Stage 1: grid, editing, ticks, autosave, print - review (waits for the owner's look)
 Class R2. Branch `feature/planner`.
 
 Acceptance criteria:
@@ -11,7 +11,10 @@ Acceptance criteria:
 - PDF: page 1 holds all 81 cells, texts that do not fit are printed in full after it (PDF with long texts).
 - Usable at 360 px and by keyboard only (screenshots, key pass).
 
-Stop after this stage: the owner approves the look before stage 2.
+Result: `node --test` 9/9; 19 checks in headless Chrome passed (sync, reload, two tabs, broken data, hostile text,
+360 px, keyboard); PDF with all texts at the limit has 81 cells on page 1 and all 73 full texts.
+Open: a manual print from Safari; `reviewer` and `security-auditor` run once on the whole branch in T-2.
+Next: the owner approves the look, then T-2 starts with drag and drop.
 
 ## T-2 Stage 2: drag and drop, block focus, links, counters, export/import, deploy - todo
 Class R3 (CI, tool pin). Depends on T-1.
