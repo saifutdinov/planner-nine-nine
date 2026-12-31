@@ -1,0 +1,79 @@
+# Security gate for every repo: secrets in git history + known-vulnerable dependencies.
+# Installed by the `project-docs` skill. Actions are pinned by full commit SHA and scanner
+# binaries are verified by SHA-256 (tags of popular actions were hijacked in 2025-2026).
+# Bump: update version + checksum together, only to releases older than two weeks.
+name: security
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1" # weekly: new CVEs appear without code changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks 8.30.1
+        run: |
+          curl -fsSL -o gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gl.tgz" | sha256sum -c -
+          tar -xzf gl.tgz gitleaks && sudo mv gitleaks /usr/local/bin/
+      - name: Scan full git history
+        # A finding in old history still means a live leak: rotate the secret, then
+        # add its fingerprint to .gitleaksignore.
+        run: gitleaks git --redact --no-banner --exit-code 1 .
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install osv-scanner 2.7.0
+        run: |
+          curl -fsSL -o osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64
+          echo "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b  osv-scanner" | sha256sum -c -
+          chmod +x osv-scanner && sudo mv osv-scanner /usr/local/bin/
+      - name: Scan lockfiles (Go, Node, Python, PHP, …)
+        run: |
+          set +e
+          osv-scanner scan source -r .
+          code=$?
+          # 128 = no lockfiles found: nothing to scan is not a failure.
+          if [ "$code" -eq 128 ]; then echo "No lockfiles found."; exit 0; fi
+          exit "$code"
+      - name: Find Go modules
+        id: gomods
+        run: |
+          mods=$(find . -name go.mod -not -path '*/vendor/*' -not -path '*/testdata/*' | sort)
+          echo "first=$(echo "$mods" | head -n1)" >> "$GITHUB_OUTPUT"
+          { echo "list<<EOF"; echo "$mods"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+      - if: steps.gomods.outputs.first != ''
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ steps.gomods.outputs.first }}
+      - if: steps.gomods.outputs.first != ''
+        name: govulncheck (reachable Go vulnerabilities, every module)
+        env:
+          GOTOOLCHAIN: auto # each module's toolchain line wins
+          MODS: ${{ steps.gomods.outputs.list }}
+        run: |
+          status=0
+          for m in $MODS; do
+            echo "::group::$(dirname "$m")"
+            (cd "$(dirname "$m")" && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...) || status=1
+            echo "::endgroup::"
+          done
+          exit $status
