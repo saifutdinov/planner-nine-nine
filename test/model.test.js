@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_TEXT, emptyPlan, cellRef, step, getText, setText, setDone, serialize, parse } from '../site/model.js';
+import {
+  MAX_TEXT, MAX_FILE_BYTES, emptyPlan, isEmpty, cellRef, step, getText, setText, setDone,
+  canSwap, swap, progress, isClosed, serialize, parse,
+} from '../site/model.js';
 
 const goal = { kind: 'goal' };
 const sub = (k) => ({ kind: 'sub', k });
@@ -100,4 +103,57 @@ test('parse drops a tick on an empty task and unknown fields', () => {
   raw.subs[0][2] = 255;
   raw.extra = 'x';
   assert.deepEqual(parse(JSON.stringify(raw)), emptyPlan());
+});
+
+test('the text limit is 600 and the fullest plan fits into the file cap', () => {
+  assert.equal(MAX_TEXT, 600);
+  const plan = emptyPlan();
+  const worst = '\u0001'.repeat(MAX_TEXT); // six bytes each in JSON
+  for (let b = 0; b < 9; b++) for (let i = 0; i < 9; i++) setText(plan, cellRef(b, i), worst);
+  assert.ok(new TextEncoder().encode(serialize(plan)).length <= MAX_FILE_BYTES);
+});
+
+test('isEmpty tells an untouched plan', () => {
+  assert.equal(isEmpty(emptyPlan()), true);
+  assert.equal(isEmpty(filledPlan()), false);
+});
+
+test('tasks swap with their ticks, also across blocks', () => {
+  const plan = filledPlan();
+  assert.equal(swap(plan, task(0, 0), task(7, 7)), true);
+  assert.deepEqual(plan.subs[0].tasks[0], { text: 'Последнее дело', done: true });
+  assert.deepEqual(plan.subs[7].tasks[7], { text: 'Первое дело', done: false });
+});
+
+test('a sub-goal swaps together with its whole block', () => {
+  const plan = filledPlan();
+  const [first, last] = [structuredClone(plan.subs[0]), structuredClone(plan.subs[7])];
+  assert.equal(swap(plan, sub(0), sub(7)), true);
+  assert.deepEqual(plan.subs[0], last);
+  assert.deepEqual(plan.subs[7], first);
+});
+
+test('every other swap is refused and changes nothing', () => {
+  const pairs = [[goal, sub(0)], [sub(0), goal], [goal, goal], [task(0, 0), sub(0)], [sub(1), task(0, 0)], [sub(2), sub(2)], [task(3, 4), task(3, 4)]];
+  for (const [a, b] of pairs) {
+    const plan = filledPlan();
+    assert.equal(canSwap(a, b), false);
+    assert.equal(swap(plan, a, b), false);
+    assert.deepEqual(plan, filledPlan());
+  }
+});
+
+test('progress counts filled tasks only', () => {
+  const plan = emptyPlan();
+  assert.deepEqual(progress(plan), { done: 0, total: 0 });
+  assert.equal(isClosed(plan, 2), false, 'an empty block is not closed');
+  setText(plan, task(2, 0), 'a');
+  setText(plan, task(2, 1), 'b');
+  setText(plan, task(3, 0), 'c');
+  setDone(plan, task(2, 0), true);
+  assert.deepEqual(progress(plan, 2), { done: 1, total: 2 });
+  assert.deepEqual(progress(plan), { done: 1, total: 3 });
+  assert.equal(isClosed(plan, 2), false);
+  setDone(plan, task(2, 1), true);
+  assert.equal(isClosed(plan, 2), true);
 });
