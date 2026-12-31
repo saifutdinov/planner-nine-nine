@@ -27,6 +27,6 @@ Class R3 (CI, tool pin). Depends on T-1.
 Decided by the owner: text limit 600 characters, plain JavaScript (ADR 0001), the CI files, the author email stays in the history.
 Known, low: a push to `main` deploys even if `security.yml` fails; revisit with the first dependency.
 Built: everything. `node --test` 15/15, `node e2e/check.mjs` 23/23. The workflows have never run: there is no remote yet.
-Open gates: `reviewer` and `security-auditor` (opus) on the final diff.
+Gates at cfb9f53: `reviewer` PASS, `security-auditor` (opus) PASS.
 Next, by the owner: create the public repository, push `main`, set Settings > Pages > Source to "GitHub Actions". Then push `feature/planner`, open a draft PR, merge, check the live page.
 Not checked: Safari (print, touch), Firefox.
