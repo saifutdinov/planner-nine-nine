@@ -1,15 +1,22 @@
-import { MAX_TEXT, emptyPlan, cellRef, step, getText, setText, setDone, serialize, parse } from './model.js';
+import {
+  MAX_TEXT, MAX_FILE_BYTES, emptyPlan, isEmpty, cellRef, step, getText, setText, setDone,
+  canSwap, swap, progress, isClosed, serialize, parse,
+} from './model.js';
+import { ARROWS, initDrag } from './drag.js';
+import { fly, spark, wave } from './fx.js';
 
 // Every project page of the same GitHub Pages host shares one storage, hence the prefix.
 const KEY = 'planner-nine-nine:v1';
 const BROKEN_KEY = `${KEY}:broken`;
+const COPY_KEY = `${KEY}:copy`; // { at, text } of the last saved file
 const GUTTER = 2.4; // percent of the grid, same as --gutter in style.css
 const SAVE_DELAY = 300;
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const grid = $('grid');
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const phone = matchMedia('(max-width: 760px)');
+const say = (text) => { $('say').textContent = text; };
 
 function make(tag, className, parent) {
   const el = document.createElement(tag);
@@ -33,14 +40,26 @@ function setStatus(text, bad = false) {
 function notice(text, actions = []) {
   $('notice').querySelector('p').textContent = text;
   const buttons = actions.map(([label, run]) => {
-    const button = make('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.onclick = () => { $('notice').hidden = true; run(); };
-    return button;
+    const el = button('', null, '');
+    el.textContent = label;
+    el.onclick = () => { $('notice').hidden = true; run(); };
+    return el;
   });
   $('notice').querySelector('.actions').replaceChildren(...buttons);
   $('notice').hidden = false;
+}
+
+// The browser may drop its storage, so the status tells how fresh the copy in a file is.
+function copyNote() {
+  const where = 'Хранится только в этом браузере';
+  if (isEmpty(plan)) return where;
+  let copy = null;
+  try {
+    copy = JSON.parse(localStorage.getItem(COPY_KEY));
+  } catch { /* an unreadable note is the same as no note */ }
+  if (!Number.isFinite(copy?.at)) return `${where}, копии в файле нет`;
+  const day = new Date(copy.at).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
+  return copy.text === serialize(plan) ? `Сохранено, копия в файле от ${day}` : `Копия в файле от ${day} устарела`;
 }
 
 function adopt(stored) {
@@ -64,7 +83,7 @@ function adopt(stored) {
 function load() {
   try {
     adopt(localStorage.getItem(KEY));
-    setStatus('Хранится только в этом браузере');
+    setStatus(copyNote());
   } catch {
     setStatus('Браузер не даёт сохранять: план пропадёт после закрытия', true);
   }
@@ -89,7 +108,7 @@ function save() {
     localStorage.setItem(KEY, text);
     lastSeen = text;
     dirty = false;
-    setStatus('Сохранено в этом браузере');
+    setStatus(copyNote());
   } catch {
     setStatus('Не сохранилось: браузер не даёт места', true);
   }
@@ -114,7 +133,10 @@ addEventListener('storage', (event) => {
 
 /* ---------- grid ---------- */
 
-const cells = []; // { b, i, ref, el, span, open, tick }
+const cells = []; // { b, i, row, col, ref, el, span, open, tick, grip, pill }
+const blocks = [];
+const links = []; // by k: { base, fill, from, to }
+let zoom = null; // the enlarged block
 
 const placeholder = ({ kind, k, t }) => {
   if (kind === 'goal') return 'Главная цель';
@@ -126,6 +148,17 @@ function title(ref) {
   if (ref.kind === 'sub') return `Подцель ${ref.k + 1}`;
   const parent = getText(plan, { kind: 'sub', k: ref.k }).trim();
   return `${parent || `Подцель ${ref.k + 1}`}: дело ${ref.t + 1}`;
+}
+
+const ringCell = (k) => cells.find((cell) => cell.b === 4 && cell.ref.k === k);
+const headCell = (k) => cells.find((cell) => cell.b !== 4 && cell.ref.kind === 'sub' && cell.ref.k === k);
+
+function neighbour(from, [rows, cols], fits = () => true) {
+  for (let row = from.row + rows, col = from.col + cols; ; row += rows, col += cols) {
+    const cell = cells.find((other) => other.row === row && other.col === col);
+    if (!cell || (zoom !== null && cell.b !== zoom)) return null;
+    if (fits(cell)) return cell;
+  }
 }
 
 function drawLinks() {
@@ -142,36 +175,80 @@ function drawLinks() {
   for (let b = 0; b < 9; b++) {
     if (b === 4) continue;
     const [x, y] = [b % 3, Math.floor(b / 3)];
-    const line = document.createElementNS(svgNs, 'line');
-    const ends = { x1: inner[x], y1: inner[y], x2: outer[x], y2: outer[y] };
-    for (const [name, value] of Object.entries(ends)) line.setAttribute(name, value);
-    line.dataset.k = cellRef(b, 4).k;
-    svg.append(line);
+    const { k } = cellRef(b, 4);
+    const link = { from: [outer[x], outer[y]], to: [inner[x], inner[y]] };
+    for (const part of ['base', 'fill']) {
+      const line = document.createElementNS(svgNs, 'line');
+      line.setAttribute('class', part);
+      line.dataset.k = k;
+      stretch(line, link, 1);
+      svg.append(line);
+      link[part] = line;
+    }
+    links[k] = link;
   }
   grid.append(svg);
+}
+
+// The filled part grows from the block towards the goal.
+function stretch(line, { from, to }, share) {
+  const at = (axis) => from[axis] + (to[axis] - from[axis]) * share;
+  const ends = { x1: from[0], y1: from[1], x2: at(0), y2: at(1) };
+  for (const [name, value] of Object.entries(ends)) line.setAttribute(name, value);
+}
+
+function button(className, parent, label) {
+  const el = make('button', className, parent);
+  el.type = 'button';
+  if (label) el.setAttribute('aria-label', label);
+  return el;
 }
 
 function build() {
   drawLinks();
   for (let b = 0; b < 9; b++) {
     const block = make('section', 'block', grid);
+    const [blockRow, blockCol] = [Math.floor(b / 3), b % 3];
+    block.style.gridArea = `${blockRow + 1} / ${blockCol + 1}`; // an enlarged block leaves its place free
+    if (b !== 4) block.dataset.k = cellRef(b, 4).k;
+    blocks.push(block);
     for (let i = 0; i < 9; i++) {
       const ref = cellRef(b, i);
       const el = make('div', `cell ${ref.kind}`, block);
       if (ref.kind !== 'goal') el.dataset.k = ref.k;
       const text = make('div', 'text', el);
       text.setAttribute('aria-hidden', 'true');
-      const cell = { b, i, ref, el, span: make('span', '', text), open: make('button', 'open', el) };
-      cell.open.type = 'button';
-      cell.open.onclick = () => openCard(cell);
+      const cell = { b, i, row: blockRow * 3 + Math.floor(i / 3), col: blockCol * 3 + (i % 3), ref, el, span: make('span', '', text) };
+      cell.open = button('open', el);
+      cell.open.onclick = () => (phone.matches && zoom === null ? zoomTo(b) : openCard(cell));
       if (ref.kind === 'task') {
         cell.tick = make('input', 'tick', el);
         cell.tick.type = 'checkbox';
         cell.tick.onchange = () => tick(ref, cell.tick.checked);
       }
+      if (ref.kind !== 'goal') cell.grip = button('grip', el);
+      if (i === 4) {
+        el.classList.add('middle');
+        cell.pill = button('pill', el);
+        cell.pill.onclick = () => zoomTo(zoom === b ? null : b);
+      }
       cells.push(cell);
     }
   }
+}
+
+// One cell at a time is reachable with Tab; arrows move between cells.
+function rove(cell) {
+  for (const other of cells) {
+    for (const part of [other.open, other.tick, other.grip, other.pill]) if (part) part.tabIndex = other === cell ? 0 : -1;
+  }
+}
+
+function light(cell) {
+  const on = (k) => cell !== null && (cell.ref.kind === 'goal' || cell.ref.k === k);
+  links.forEach(({ base, fill }, k) => {
+    for (const el of [base, fill, ringCell(k).el, headCell(k).el]) el.classList.toggle('lit', on(k));
+  });
 }
 
 function measure(list) {
@@ -181,7 +258,7 @@ function measure(list) {
   return cut;
 }
 
-function draw({ ref, el, span, open, tick: box }) {
+function draw({ ref, el, span, open, grip, tick: box }) {
   const text = getText(plan, ref);
   const empty = text.trim() === '';
   const done = ref.kind === 'task' && plan.subs[ref.k].tasks[ref.t].done;
@@ -192,9 +269,27 @@ function draw({ ref, el, span, open, tick: box }) {
   el.classList.toggle('short', text.length <= 24);
   el.classList.toggle('long', text.length > 70);
   open.setAttribute('aria-label', `${title(ref)}. ${empty ? 'Пусто' : text}`);
+  grip?.setAttribute('aria-label', `Переместить: ${text || title(ref)}`);
   if (box) {
     box.checked = done;
     box.setAttribute('aria-label', `Сделано: ${text}`);
+  }
+}
+
+function drawProgress() {
+  const label = ({ done, total }) => `${done} из ${total}`;
+  links.forEach((link, k) => {
+    const { done, total } = progress(plan, k);
+    stretch(link.fill, link, total ? done / total : 0);
+    link.fill.classList.toggle('none', done === 0);
+    blocks[headCell(k).b].classList.toggle('closed', isClosed(plan, k));
+    ringCell(k).el.classList.toggle('closed', isClosed(plan, k));
+  });
+  for (const { b, ref, pill } of cells) {
+    if (!pill) continue;
+    const count = label(progress(plan, ref.k));
+    pill.textContent = count;
+    pill.setAttribute('aria-label', `${zoom === b ? 'Показать весь план' : 'Приблизить'}: ${title(ref)}, сделано ${count}`);
   }
 }
 
@@ -203,8 +298,9 @@ function hint() {
   const left = subs.filter((sub) => !sub.text.trim()).length;
   if (!goal.trim()) return 'Начните с центра: напишите главную цель';
   if (left > 0) return `Через что к ней прийти? Осталось подцелей: ${left}`;
-  const empty = subs.flatMap((sub) => sub.tasks).filter((task) => !task.text.trim()).length;
-  return empty > 0 ? `Разложите подцели на дела. Свободно клеток: ${empty}` : 'План готов. Отмечайте сделанное';
+  const { done, total } = progress(plan);
+  if (total < 64) return `Разложите подцели на дела. Свободно клеток: ${64 - total}`;
+  return done === total ? 'Все 64 дела сделаны' : 'План готов. Отмечайте сделанное';
 }
 
 function refresh(ref) {
@@ -212,21 +308,158 @@ function refresh(ref) {
   const list = cells.filter((cell) => cell.ref.k === ref.k);
   list.forEach(draw);
   measure(list);
+  drawProgress();
   $('hint').textContent = hint();
 }
 
 function refreshAll() {
   cells.forEach(draw);
   measure(cells);
+  drawProgress();
   $('hint').textContent = hint();
   if (card.open) fillCard();
 }
 
+let afterCard = null; // a celebration waits until the card stops covering the grid
+
 function tick(ref, done) {
+  const wasClosed = isClosed(plan, ref.k);
   setDone(plan, ref, done);
   changed();
   refresh(ref);
+  if (!done) return;
+  const closed = !wasClosed && isClosed(plan, ref.k);
+  const run = () => celebrate(ref, closed);
+  if (card.open) afterCard = run;
+  else run();
 }
+
+function celebrate(ref, closed) {
+  const from = cells.find((cell) => cell.ref.kind === 'task' && cell.ref.k === ref.k && cell.ref.t === ref.t);
+  const head = headCell(ref.k);
+  const goal = cells[4 * 9 + 4];
+  spark(grid, zoom === null ? [from.el, head.el, ringCell(ref.k).el, goal.el] : [from.el, head.el], ref.k);
+  if (!closed) return;
+  const everything = links.every((_, k) => isClosed(plan, k));
+  if (everything) wave(cells, goal);
+  else wave(cells.filter((cell) => cell.b === head.b), head);
+  say(everything ? 'Все блоки закрыты.' : `Блок закрыт: ${getText(plan, head.ref) || title(head.ref)}.`);
+}
+
+/* ---------- block zoom ---------- */
+
+function zoomTo(b, { animate = true, focus = true } = {}) {
+  if (b === zoom) return;
+  const last = zoom;
+  const block = blocks[b ?? last];
+  const from = block.getBoundingClientRect();
+  zoom = b;
+  blocks.forEach((el, n) => {
+    el.classList.toggle('near', n === b);
+    el.inert = b !== null && n !== b;
+  });
+  grid.classList.toggle('zoomed', b !== null);
+  $('back').hidden = b === null;
+  measure(cells);
+  drawProgress();
+  if (animate) fly(block, from);
+  if (focus) {
+    const middle = cells[(b ?? last) * 9 + 4];
+    rove(middle);
+    middle.open.focus({ preventScroll: true });
+  }
+}
+
+$('back').onclick = () => zoomTo(null);
+grid.onclick = (event) => { if (event.target === grid) zoomTo(null); };
+addEventListener('keydown', (event) => { if (event.key === 'Escape' && !card.open) zoomTo(null); });
+
+const cellOf = (el) => cells.find((cell) => cell.el === el.closest?.('.cell')) ?? null;
+grid.addEventListener('pointerover', (event) => light(cellOf(event.target)));
+grid.addEventListener('pointerleave', () => light(cellOf(document.activeElement)));
+grid.addEventListener('focusin', (event) => {
+  const cell = cellOf(event.target);
+  if (cell) rove(cell);
+  light(cell);
+});
+grid.addEventListener('focusout', () => light(null));
+grid.addEventListener('keydown', (event) => {
+  if (!(event.key in ARROWS) || !event.target.matches('.open')) return;
+  event.preventDefault();
+  neighbour(cellOf(event.target), ARROWS[event.key])?.open.focus();
+});
+
+/* ---------- moving ---------- */
+
+function drop(cell, target, from) {
+  const box = (el) => el.getBoundingClientRect();
+  const flights = [];
+  if (cell.ref.kind === 'task') {
+    flights.push([target.el, from], [cell.el, box(target.el)]);
+  } else {
+    const pairs = [ringCell, headCell].map((find) => [find(cell.ref.k), find(target.ref.k)]);
+    const [ring, heads] = [pairs[0].map(({ el }) => el), pairs[1].map(({ b }) => blocks[b])];
+    for (const [one, two] of [ring, heads]) flights.push([two, box(one)], [one, box(two)]);
+  }
+  swap(plan, cell.ref, target.ref);
+  changed();
+  refreshAll();
+  for (const [el, rect] of flights) fly(el, rect);
+  target.grip.focus({ preventScroll: true });
+  say(`Поменялись местами: ${title(cell.ref)} и ${title(target.ref)}.`);
+}
+
+/* ---------- file ---------- */
+
+function exportFile() {
+  const text = serialize(plan);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = make('a');
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  link.href = url;
+  link.download = `planner-9x9-${day}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  try {
+    localStorage.setItem(COPY_KEY, JSON.stringify({ at: now.getTime(), text }));
+    setStatus(copyNote());
+  } catch { /* the file is saved, only the note about it is not */ }
+}
+
+async function importFile(file) {
+  const ok = [['Понятно', () => {}]];
+  let next;
+  try {
+    if (file.size > MAX_FILE_BYTES) throw new Error('Too big');
+    next = parse(await file.text());
+  } catch {
+    notice('Файл не подходит. Нужен план, сохранённый здесь кнопкой «Сохранить файл».', ok);
+    return;
+  }
+  const replaceWith = (other) => {
+    plan = other;
+    refreshAll();
+    changed();
+    save();
+  };
+  const accept = () => {
+    const before = plan;
+    replaceWith(next);
+    // While unsaved, the notice belongs to the question about the other tab.
+    if (!dirty) notice('План из файла открыт.', [['Вернуть прежний', () => replaceWith(before)], ...ok]);
+  };
+  if (isEmpty(plan)) accept();
+  else notice('Заменить текущий план планом из файла?', [['Заменить', accept], ['Оставить текущий', () => {}]]);
+}
+
+$('export').onclick = exportFile;
+$('import').onclick = () => $('file').click();
+$('file').onchange = () => {
+  const [file] = $('file').files;
+  $('file').value = ''; // the same file can be chosen again
+  if (file) importFile(file);
+};
 
 /* ---------- card ---------- */
 
@@ -264,21 +497,16 @@ function placeCard() {
   const top = root.clientWidth <= 760 ? 8 : fit(from.top + from.height / 2 - height / 2, height, innerHeight);
   card.style.left = `${left}px`;
   card.style.top = `${top}px`;
-  return { x: from.left - left, y: from.top - top, scaleX: from.width / width, scaleY: from.height / height };
+  return from;
 }
 
 function openCard(cell) {
   current = cell;
+  if (zoom !== null && zoom !== cell.b) zoomTo(cell.b, { animate: false, focus: false });
   cell.el.scrollIntoView({ block: 'nearest' });
   fillCard();
   if (!card.open) card.showModal();
-  const { x, y, scaleX, scaleY } = placeCard();
-  if (!calm.matches) {
-    card.animate(
-      [{ transformOrigin: '0 0', transform: `translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY})`, opacity: 0.4 }, { transformOrigin: '0 0', transform: 'none', opacity: 1 }],
-      { duration: 200, easing: 'cubic-bezier(.2, .8, .2, 1)' },
-    );
-  }
+  fly(card, placeCard(), 200);
   cardText.focus();
   cardText.setSelectionRange(cardText.value.length, cardText.value.length);
 }
@@ -306,7 +534,12 @@ $('card-prev').onclick = () => go(-1);
 $('card-next').onclick = () => go(1);
 $('card-close').onclick = () => card.close();
 card.onclick = (event) => { if (event.target === card) card.close(); };
-card.onclose = () => { save(); current.open.focus(); };
+card.onclose = () => {
+  save();
+  current.open.focus();
+  afterCard?.();
+  afterCard = null;
+};
 
 /* ---------- print ---------- */
 
@@ -335,17 +568,25 @@ function fillDetails(cut) {
   details.hidden = cut.length === 0;
 }
 
+let zoomBeforePrint = null;
 addEventListener('beforeprint', () => {
+  zoomBeforePrint = zoom;
+  zoomTo(null, { animate: false, focus: false });
   $('paper').media = 'all';
   fillDetails(measure(cells));
   $('paper').media = 'print';
 });
-addEventListener('afterprint', () => measure(cells));
+addEventListener('afterprint', () => {
+  measure(cells);
+  zoomTo(zoomBeforePrint, { animate: false, focus: false });
+});
 $('print').onclick = () => print();
 
 /* ---------- start ---------- */
 
 build();
+rove(cells[4 * 9 + 4]);
+initDrag({ grid, cells, neighbour, onDrop: drop, say, canDrop: canSwap, name: ({ ref }) => getText(plan, ref) || title(ref) });
 load();
 refreshAll();
 new ResizeObserver(() => measure(cells)).observe(grid);

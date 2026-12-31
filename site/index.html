@@ -16,7 +16,13 @@
     <h1>Планнер 9×9</h1>
     <p id="hint"></p>
     <p id="status" role="status"></p>
-    <button id="print" type="button" class="main">Печать или PDF</button>
+    <div class="actions">
+      <button id="back" type="button" hidden>Весь план</button>
+      <button id="export" type="button">Сохранить файл</button>
+      <button id="import" type="button">Открыть файл</button>
+      <button id="print" type="button" class="main">Печать или PDF</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
   </header>
 
   <div id="notice" role="alert" hidden>
@@ -43,6 +49,8 @@
       </div>
     </div>
   </dialog>
+
+  <p id="say" aria-live="polite"></p>
 
   <noscript>Для работы планнера нужен JavaScript.</noscript>
 </body>

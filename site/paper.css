@@ -1,19 +1,23 @@
 /* Linked with media="print". app.js switches it on for a moment before printing to find the texts that do not fit. */
 @page { size: A4 landscape; margin: 8mm; }
 
-* { print-color-adjust: exact; -webkit-print-color-adjust: exact; transition: none !important; }
+* { print-color-adjust: exact; -webkit-print-color-adjust: exact; transition: none !important; outline: none !important; }
+#links .lit { stroke-width: 7px; }
 body { display: block; min-height: 0; padding: 0; background: none; }
-header, #notice, #card { display: none; }
+header, #notice, #card, .spark, .grip, .pill { display: none !important; }
+.block, #links { opacity: 1 !important; }
+.block.near { position: static; padding: 0; border: 0; gap: 3px; }
 
 /* A4 minus the margins; on other paper the width follows the page. */
 #grid { width: 281mm; max-width: none; height: 188mm; min-height: 0; }
 @media print { #grid { width: 100%; } }
 
-.text { display: flex; font-size: max(6.5pt, var(--size)); }
+.cell .text { display: flex !important; top: 5px; bottom: 5px !important; font-size: max(6.5pt, var(--size)); }
+.cell.cut .text { bottom: 19px !important; }
 .empty .text { visibility: hidden; }
-.cut::after { display: block; content: "см. далее"; font-size: 6pt; text-decoration: none; }
+.cell.cut::after { display: block !important; content: "см. далее"; left: auto; right: 7px; font-size: 6pt; font-weight: 400; text-decoration: none; }
 .cell.task::before { display: none !important; }
-.tick { display: block; }
+.cell:not(.empty) .tick { display: block !important; }
 
 #details { display: block; break-before: page; columns: 2; column-gap: 10mm; font-size: 9.5pt; }
 #details h2 { margin: 0 0 2mm; font-size: 11pt; color: var(--tone, var(--ink)); break-after: avoid; overflow-wrap: anywhere; }
