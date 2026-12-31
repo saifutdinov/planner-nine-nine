@@ -7,13 +7,15 @@ const THRESHOLD = 6; // px before a press becomes a drag
 // However a drag ends, the browser still sends a click to the pressed button: it must not open the card.
 function swallowClick(source) {
   const listeners = new AbortController();
-  source.addEventListener('click', (event) => { event.stopImmediatePropagation(); event.preventDefault(); }, { capture: true, signal: listeners.signal });
-  addEventListener('pointerup', () => setTimeout(() => listeners.abort()), { once: true });
-  addEventListener('pointercancel', () => listeners.abort(), { once: true });
+  const { signal } = listeners;
+  const done = () => setTimeout(() => listeners.abort());
+  source.addEventListener('click', (event) => { event.stopImmediatePropagation(); event.preventDefault(); }, { capture: true, signal });
+  for (const type of ['pointerup', 'pointercancel', 'pointerdown']) addEventListener(type, done, { signal, capture: true });
 }
 
 export function initDrag({ grid, cells, canDrop, neighbour, name, onDrop, say }) {
   let held = null; // { cell, target, stop }
+  let pressed = false; // one mouse button or finger at a time
 
   function aim(target) {
     held.target?.el.classList.remove('target');
@@ -43,15 +45,24 @@ export function initDrag({ grid, cells, canDrop, neighbour, name, onDrop, say })
   }
 
   function press(cell, event) {
-    if (event.button !== 0 || held) return;
+    if (event.button !== 0 || held || pressed) return;
     const source = event.currentTarget;
     const start = { x: event.clientX, y: event.clientY };
     const listeners = new AbortController();
-    const on = (type, run) => source.addEventListener(type, run, { signal: listeners.signal });
-    const stop = () => listeners.abort();
+    const on = (type, run) => source.addEventListener(type, (next) => { if (next.pointerId === event.pointerId) run(next); }, { signal: listeners.signal });
+    const stop = () => {
+      listeners.abort();
+      pressed = false;
+    };
+    const finish = (drop) => (held ? release(drop) : stop());
+    pressed = true;
     source.setPointerCapture(event.pointerId);
 
     on('pointermove', (move) => {
+      if ((move.buttons & 1) === 0) { // the release happened where the page could not see it
+        finish(false);
+        return;
+      }
       const [dx, dy] = [move.clientX - start.x, move.clientY - start.y];
       if (!held) {
         if (Math.hypot(dx, dy) < THRESHOLD) return;
@@ -63,8 +74,9 @@ export function initDrag({ grid, cells, canDrop, neighbour, name, onDrop, say })
       const hit = cells.find(({ el }) => el === under);
       aim(hit && canDrop(cell.ref, hit.ref) ? hit : null);
     });
-    on('pointerup', () => (held ? release(true) : stop()));
-    on('pointercancel', () => (held ? release(false) : stop()));
+    on('pointerup', () => finish(true));
+    on('pointercancel', () => finish(false));
+    on('lostpointercapture', () => finish(false));
   }
 
   function key(cell, event) {

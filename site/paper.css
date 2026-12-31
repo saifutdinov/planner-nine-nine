@@ -8,11 +8,11 @@ header, #notice, #card, .spark, .grip, .pill { display: none !important; }
 .block, #links { opacity: 1 !important; }
 .block.near { position: static; padding: 0; border: 0; gap: 3px; }
 
-/* A4 minus the margins; on other paper the width follows the page. */
-#grid { width: 281mm; max-width: none; height: 188mm; min-height: 0; }
+/* app.js sets the width it measures; the printed grid takes the whole page. Letters shrink with the cells. */
+#grid { width: var(--paper-width, 281mm); max-width: none; height: 188mm; min-height: 0; }
 @media print { #grid { width: 100%; } }
 
-.cell .text { display: flex !important; top: 5px; bottom: 5px !important; font-size: max(6.5pt, var(--size)); }
+.cell .text { display: flex !important; top: 5px; bottom: 5px !important; font-size: var(--size); }
 .cell.cut .text { bottom: 19px !important; }
 .empty .text { visibility: hidden; }
 .cell.cut::after { display: block !important; content: "см. далее"; left: auto; right: 7px; font-size: 6pt; font-weight: 400; text-decoration: none; }

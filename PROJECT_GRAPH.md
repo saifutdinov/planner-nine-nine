@@ -13,18 +13,19 @@ Sub-goal `k` stands in the centre block and in the middle of its own block; both
 
 ## Data
 - `planner-nine-nine:v1`: the plan. The same string is the exported file.
-- `:copy`: date and content of the last exported file, for the "copy is stale" status.
-- `:broken`: stored data that `parse()` refused, kept for a manual rescue.
-- All project pages of `saifutdinov.github.io` share one storage, so every key has the prefix.
+- `:copy`: date of the last exported file and whether the plan changed since.
+- All project pages of `saifutdinov.github.io` share one storage: keys have a prefix, and any of those pages can read,
+  change or clear the plan. A domain of its own would end this, but stored plans do not move with the page.
 - `MAX_TEXT` can grow; lowering it makes stored plans unreadable.
 
 ## Trust boundary
-Storage and imported files are untrusted: size cap, then `parse()`. Text is shown with `textContent` / `value` only.
+Storage and imported files are untrusted: both go through `parse()`, which starts with a size cap. Text is shown with `textContent` / `value` only.
 CSP in `index.html` allows only the site's own scripts and styles, no network requests.
 
 ## Flows
 - Edit: `setText` -> `changed()` -> save after 300 ms, on card close and on `pagehide`.
 - Two tabs: `save()` writes only if the stored string is the one this tab saw last, otherwise it asks.
+  While a question is open nothing is written, and the plan on the screen is never replaced by a cleared or unreadable one.
 - Print: `beforeprint` leaves the zoom, switches `paper.css` on for one measurement and lists the cut texts on the next pages.
 
 ## Patterns

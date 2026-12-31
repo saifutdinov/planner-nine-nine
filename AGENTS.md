@@ -9,7 +9,7 @@ How it works: `PROJECT_GRAPH.md`. Decisions: `docs/adr/`.
 - `site/app.js`: DOM, storage, zoom, files, printing.
 - `site/drag.js`: moving cells. `site/fx.js`: animations.
 - `site/paper.css`: the printed page; `app.js` also switches it on for a moment to find texts that do not fit.
-- `test/`: `node --test`, covers `model.js`.
+- `test/`: `node --test`, covers `model.js`. `e2e/`: browser checks without dependencies.
 
 ## Rules
 - Plain JavaScript, no build step, no dependencies (ADR 0001). Propose one before adding it.
@@ -20,4 +20,4 @@ How it works: `PROJECT_GRAPH.md`. Decisions: `docs/adr/`.
 
 ## Commands
 - Run: `python3 -m http.server 8099 --directory site`
-- Test: `node --test`
+- Test: `node --test`, then `node e2e/check.mjs` (needs Chrome; not in CI)

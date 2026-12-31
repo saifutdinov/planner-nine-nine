@@ -83,6 +83,7 @@ test('parse rejects everything that is not a plan', () => {
   };
   const cases = {
     'not json': '{',
+    'over the file cap': `${' '.repeat(MAX_FILE_BYTES)}${serialize(filledPlan())}`,
     null: 'null',
     array: '[]',
     'newer version': broken((r) => { r.v = 2; }),

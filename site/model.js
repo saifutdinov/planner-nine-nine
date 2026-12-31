@@ -105,6 +105,7 @@ const isText = (value) => typeof value === 'string' && value.length <= MAX_TEXT;
 const isListOf = (value, length) => Array.isArray(value) && value.length === length;
 
 export function parse(json) {
+  check(json.length <= MAX_FILE_BYTES, 'too long');
   const raw = JSON.parse(json);
   check(raw !== null && typeof raw === 'object', 'object expected');
   check(raw.v === VERSION, 'unknown version');

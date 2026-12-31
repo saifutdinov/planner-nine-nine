@@ -7,8 +7,7 @@ import { fly, spark, wave } from './fx.js';
 
 // Every project page of the same GitHub Pages host shares one storage, hence the prefix.
 const KEY = 'planner-nine-nine:v1';
-const BROKEN_KEY = `${KEY}:broken`;
-const COPY_KEY = `${KEY}:copy`; // { at, text } of the last saved file
+const COPY_KEY = `${KEY}:copy`; // { at, stale } of the last exported file
 const GUTTER = 2.4; // percent of the grid, same as --gutter in style.css
 const SAVE_DELAY = 300;
 
@@ -30,6 +29,7 @@ function make(tag, className, parent) {
 let plan = emptyPlan();
 let lastSeen = null; // the stored string this tab knows about
 let dirty = false;
+let asking = false; // a question about the stored plan is open: nothing is written until it is answered
 let timer = 0;
 
 function setStatus(text, bad = false) {
@@ -37,99 +37,157 @@ function setStatus(text, bad = false) {
   $('status').classList.toggle('bad', bad);
 }
 
-function notice(text, actions = []) {
+function hideNotice() {
+  $('notice').hidden = true;
+  delete $('notice').dataset.untilEdit;
+}
+
+function notice(text, actions, { untilEdit = false } = {}) {
+  hideNotice();
+  if (untilEdit) $('notice').dataset.untilEdit = '';
   $('notice').querySelector('p').textContent = text;
   const buttons = actions.map(([label, run]) => {
     const el = button('', null, '');
     el.textContent = label;
-    el.onclick = () => { $('notice').hidden = true; run(); };
+    el.onclick = () => {
+      hideNotice();
+      run();
+      const next = $('notice').hidden ? cells.find(({ open }) => open.tabIndex === 0).open : $('notice').querySelector('button');
+      next.focus({ preventScroll: true });
+    };
     return el;
   });
   $('notice').querySelector('.actions').replaceChildren(...buttons);
   $('notice').hidden = false;
 }
 
-// The browser may drop its storage, so the status tells how fresh the copy in a file is.
-function copyNote() {
-  const where = 'Хранится только в этом браузере';
-  if (isEmpty(plan)) return where;
-  let copy = null;
-  try {
-    copy = JSON.parse(localStorage.getItem(COPY_KEY));
-  } catch { /* an unreadable note is the same as no note */ }
-  if (!Number.isFinite(copy?.at)) return `${where}, копии в файле нет`;
-  const day = new Date(copy.at).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
-  return copy.text === serialize(plan) ? `Сохранено, копия в файле от ${day}` : `Копия в файле от ${day} устарела`;
-}
+const nothing = () => {};
 
-function adopt(stored) {
-  dirty = false;
-  clearTimeout(timer);
-  $('notice').hidden = true;
-  let broken = false;
+function readable(stored) {
   try {
-    plan = stored === null ? emptyPlan() : parse(stored);
+    return parse(stored);
   } catch {
-    plan = emptyPlan();
-    broken = true;
-    localStorage.setItem(BROKEN_KEY, stored);
-  }
-  lastSeen = stored; // only after the copy is safe: save() refuses to write over an unknown string
-  if (broken) {
-    notice('Сохранённый план не читается. Его копия осталась в этом браузере, здесь начат новый.', [['Понятно', () => {}]]);
+    return null;
   }
 }
 
-function load() {
+function readCopy() {
   try {
-    adopt(localStorage.getItem(KEY));
-    setStatus(copyNote());
+    const copy = JSON.parse(localStorage.getItem(COPY_KEY));
+    return Number.isFinite(copy?.at) ? copy : null;
+  } catch {
+    return null; // an unreadable note is the same as no note
+  }
+}
+
+// The browser may drop its storage, so the status tells how fresh the copy in a file is.
+function showSaved() {
+  const where = 'Хранится только в этом браузере';
+  const copy = readCopy();
+  if (isEmpty(plan)) setStatus(where);
+  else if (!copy) setStatus(`${where}, копии в файле нет`);
+  else {
+    const day = new Date(copy.at).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
+    setStatus(copy.stale ? `Сохранено. После выгрузки файла (${day}) план изменился` : `Сохранено. Файл выгружен ${day}`);
+  }
+}
+
+function adopt(next, stored) {
+  clearTimeout(timer);
+  plan = next;
+  lastSeen = stored;
+  dirty = false;
+  asking = false;
+  hideNotice();
+  showSaved();
+  refreshAll();
+}
+
+// Keeps the plan of this tab, whatever the storage holds now.
+function keep() {
+  asking = false;
+  dirty = true;
+  try {
+    lastSeen = localStorage.getItem(KEY);
+  } catch { /* save() reports it */ }
+  save();
+}
+
+function ask(stored) {
+  const other = stored === null ? null : readable(stored);
+  asking = true;
+  setStatus('Не сохранено: ответьте на вопрос ниже', true);
+  if (other) {
+    notice('План изменён в другой вкладке. Какой оставить?', [['Взять оттуда', () => adopt(other, stored)], ['Оставить этот', keep]]);
+  } else if (isEmpty(plan)) {
+    notice('Сохранённый план не читается. Пока вы не начнёте новый, он останется в браузере.', [
+      ['Скачать его', () => { download(stored, 'planner-9x9-broken.txt'); ask(stored); }],
+      ['Начать новый', keep],
+    ]);
+  } else {
+    notice('Сохранённый план стёрт или испорчен. Здесь он ещё цел.', [
+      ['Сохранить этот', keep],
+      ['Начать пустой', () => adopt(emptyPlan(), stored)],
+    ]);
+  }
+}
+
+// Something was stored by another tab or page, or this page has just opened.
+function follow() {
+  let stored;
+  try {
+    stored = localStorage.getItem(KEY);
   } catch {
     setStatus('Браузер не даёт сохранять: план пропадёт после закрытия', true);
+    return;
   }
-}
-
-function askWhichPlan() {
-  notice('План изменён в другой вкладке. Какой оставить?', [
-    ['Взять оттуда', () => { load(); refreshAll(); }],
-    ['Оставить этот', () => { lastSeen = localStorage.getItem(KEY); save(); }],
-  ]);
+  if (stored === lastSeen && !asking) {
+    showSaved();
+    return;
+  }
+  const other = stored === null ? null : readable(stored);
+  if (other && !dirty) adopt(other, stored);
+  else if (stored === null && isEmpty(plan)) adopt(emptyPlan(), null);
+  else {
+    dirty = dirty || !isEmpty(plan);
+    ask(stored);
+  }
 }
 
 function save() {
   clearTimeout(timer);
-  if (!dirty) return;
+  if (!dirty || asking) return;
   try {
-    if (localStorage.getItem(KEY) !== lastSeen) {
-      askWhichPlan();
+    const stored = localStorage.getItem(KEY);
+    if (stored !== lastSeen) {
+      ask(stored);
       return;
     }
     const text = serialize(plan);
     localStorage.setItem(KEY, text);
-    lastSeen = text;
     dirty = false;
-    setStatus(copyNote());
+    lastSeen = text;
+    const copy = readCopy();
+    if (copy && !copy.stale && text !== stored) localStorage.setItem(COPY_KEY, JSON.stringify({ at: copy.at, stale: true }));
+    showSaved();
   } catch {
-    setStatus('Не сохранилось: браузер не даёт места', true);
+    if (dirty) setStatus('Не сохранилось: браузер не даёт места', true);
   }
 }
 
 function changed() {
+  if ('untilEdit' in $('notice').dataset) hideNotice();
   dirty = true;
   clearTimeout(timer);
   timer = setTimeout(save, SAVE_DELAY);
 }
 
 addEventListener('pagehide', save);
-addEventListener('storage', (event) => {
-  if (event.key !== KEY && event.key !== null) return;
-  if (dirty) {
-    askWhichPlan();
-    return;
-  }
-  load();
-  refreshAll();
+addEventListener('beforeunload', (event) => {
+  save();
+  if (dirty && !isEmpty(plan)) event.preventDefault();
 });
+addEventListener('storage', (event) => { if (event.key === KEY || event.key === null) follow(); });
 
 /* ---------- grid ---------- */
 
@@ -320,7 +378,8 @@ function refreshAll() {
   if (card.open) fillCard();
 }
 
-let afterCard = null; // a celebration waits until the card stops covering the grid
+// Celebrations wait until the card stops covering the grid.
+const waiting = { ref: null, closed: new Set() };
 
 function tick(ref, done) {
   const wasClosed = isClosed(plan, ref.k);
@@ -329,21 +388,36 @@ function tick(ref, done) {
   refresh(ref);
   if (!done) return;
   const closed = !wasClosed && isClosed(plan, ref.k);
-  const run = () => celebrate(ref, closed);
-  if (card.open) afterCard = run;
-  else run();
+  if (!card.open) {
+    celebrate(ref, closed ? [ref.k] : []);
+    return;
+  }
+  waiting.ref = ref;
+  if (closed) waiting.closed.add(ref.k);
+}
+
+function celebrateWaiting() {
+  const { ref, closed } = waiting;
+  if (ref) celebrate(ref, [...closed].filter((k) => isClosed(plan, k)));
+  waiting.ref = null;
+  closed.clear();
 }
 
 function celebrate(ref, closed) {
   const from = cells.find((cell) => cell.ref.kind === 'task' && cell.ref.k === ref.k && cell.ref.t === ref.t);
   const head = headCell(ref.k);
   const goal = cells[4 * 9 + 4];
-  spark(grid, zoom === null ? [from.el, head.el, ringCell(ref.k).el, goal.el] : [from.el, head.el], ref.k);
-  if (!closed) return;
-  const everything = links.every((_, k) => isClosed(plan, k));
-  if (everything) wave(cells, goal);
-  else wave(cells.filter((cell) => cell.b === head.b), head);
-  say(everything ? 'Все блоки закрыты.' : `Блок закрыт: ${getText(plan, head.ref) || title(head.ref)}.`);
+  if (plan.subs[ref.k].tasks[ref.t].done) {
+    spark(grid, zoom === null ? [from.el, head.el, ringCell(ref.k).el, goal.el] : [from.el, head.el], ref.k);
+  }
+  if (closed.length === 0) return;
+  if (links.every((_, k) => isClosed(plan, k))) {
+    wave(cells, goal);
+    say('Все блоки закрыты.');
+    return;
+  }
+  for (const k of closed) wave(cells.filter((cell) => cell.b === headCell(k).b), headCell(k));
+  say(`Закрыто: ${closed.map((k) => getText(plan, headCell(k).ref) || title(headCell(k).ref)).join(', ')}.`);
 }
 
 /* ---------- block zoom ---------- */
@@ -411,54 +485,62 @@ function drop(cell, target, from) {
 
 /* ---------- file ---------- */
 
-function exportFile() {
-  const text = serialize(plan);
+function download(text, name) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const link = make('a');
-  const now = new Date();
-  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
   link.href = url;
-  link.download = `planner-9x9-${day}.json`;
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function exportFile() {
+  save();
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  download(serialize(plan), `planner-9x9-${day}.json`);
+  if (dirty) return; // the status already says that the plan is not stored
   try {
-    localStorage.setItem(COPY_KEY, JSON.stringify({ at: now.getTime(), text }));
-    setStatus(copyNote());
-  } catch { /* the file is saved, only the note about it is not */ }
+    localStorage.setItem(COPY_KEY, JSON.stringify({ at: now.getTime(), stale: false }));
+  } catch { /* the file is on its way, only the note about it is not kept */ }
+  showSaved();
 }
 
 async function importFile(file) {
-  const ok = [['Понятно', () => {}]];
   let next;
   try {
     if (file.size > MAX_FILE_BYTES) throw new Error('Too big');
     next = parse(await file.text());
   } catch {
-    notice('Файл не подходит. Нужен план, сохранённый здесь кнопкой «Сохранить файл».', ok);
+    notice('Файл не подходит. Нужен план, сохранённый здесь кнопкой «Сохранить файл».', [['Понятно', nothing]]);
     return;
   }
   const replaceWith = (other) => {
     plan = other;
-    refreshAll();
     changed();
+    refreshAll();
     save();
   };
   const accept = () => {
+    save(); // a conflict with another tab comes first: its question replaces this one
+    if (asking) return;
     const before = plan;
     replaceWith(next);
-    // While unsaved, the notice belongs to the question about the other tab.
-    if (!dirty) notice('План из файла открыт.', [['Вернуть прежний', () => replaceWith(before)], ...ok]);
+    notice('План из файла открыт.', [['Вернуть прежний', () => replaceWith(before)], ['Понятно', nothing]], { untilEdit: true });
   };
   if (isEmpty(plan)) accept();
-  else notice('Заменить текущий план планом из файла?', [['Заменить', accept], ['Оставить текущий', () => {}]]);
+  else notice('Заменить текущий план планом из файла?', [['Заменить', accept], ['Оставить текущий', nothing]]);
 }
 
 $('export').onclick = exportFile;
-$('import').onclick = () => $('file').click();
+$('import').onclick = () => {
+  if (asking) $('notice').querySelector('button').focus();
+  else $('file').click();
+};
 $('file').onchange = () => {
   const [file] = $('file').files;
   $('file').value = ''; // the same file can be chosen again
-  if (file) importFile(file);
+  if (file && !asking) importFile(file);
 };
 
 /* ---------- card ---------- */
@@ -537,8 +619,7 @@ card.onclick = (event) => { if (event.target === card) card.close(); };
 card.onclose = () => {
   save();
   current.open.focus();
-  afterCard?.();
-  afterCard = null;
+  celebrateWaiting();
 };
 
 /* ---------- print ---------- */
@@ -573,7 +654,14 @@ addEventListener('beforeprint', () => {
   zoomBeforePrint = zoom;
   zoomTo(null, { animate: false, focus: false });
   $('paper').media = 'all';
-  fillDetails(measure(cells));
+  // A text cut on either common paper is listed: the page cannot know which one is in the printer.
+  const cut = new Set();
+  for (const width of ['281mm', '263mm']) { // A4 and Letter, landscape, minus the margins
+    grid.style.setProperty('--paper-width', width);
+    measure(cells).forEach((cell) => cut.add(cell));
+  }
+  cut.forEach(({ el }) => el.classList.add('cut'));
+  fillDetails([...cut]);
   $('paper').media = 'print';
 });
 addEventListener('afterprint', () => {
@@ -587,6 +675,6 @@ $('print').onclick = () => print();
 build();
 rove(cells[4 * 9 + 4]);
 initDrag({ grid, cells, neighbour, onDrop: drop, say, canDrop: canSwap, name: ({ ref }) => getText(plan, ref) || title(ref) });
-load();
 refreshAll();
+follow();
 new ResizeObserver(() => measure(cells)).observe(grid);
