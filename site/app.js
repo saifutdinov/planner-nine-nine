@@ -114,21 +114,22 @@ function keep() {
 }
 
 function ask(stored) {
+  if (stored === serialize(plan)) { // the same plan got there another way: nothing to choose
+    adopt(plan, stored);
+    return;
+  }
   const other = stored === null ? null : readable(stored);
+  const rescue = ['Скачать его', () => { download(stored, 'planner-9x9-broken.txt'); ask(stored); }];
   asking = true;
   setStatus('Не сохранено: ответьте на вопрос ниже', true);
   if (other) {
     notice('План изменён в другой вкладке. Какой оставить?', [['Взять оттуда', () => adopt(other, stored)], ['Оставить этот', keep]]);
-  } else if (isEmpty(plan)) {
-    notice('Сохранённый план не читается. Пока вы не начнёте новый, он останется в браузере.', [
-      ['Скачать его', () => { download(stored, 'planner-9x9-broken.txt'); ask(stored); }],
-      ['Начать новый', keep],
-    ]);
+  } else if (stored !== null && isEmpty(plan)) {
+    notice('Сохранённый план не читается. Пока вы не начнёте новый, он останется в браузере.', [rescue, ['Начать новый', keep]]);
   } else {
-    notice('Сохранённый план стёрт или испорчен. Здесь он ещё цел.', [
-      ['Сохранить этот', keep],
-      ['Начать пустой', () => adopt(emptyPlan(), stored)],
-    ]);
+    const choices = [['Сохранить этот', keep], ['Начать пустой', () => adopt(emptyPlan(), stored)]];
+    if (stored === null) notice('Сохранённый план стёрт. Здесь он ещё цел.', choices);
+    else notice('Сохранённый план не читается. Здесь он ещё цел.', [...choices, rescue]);
   }
 }
 
@@ -507,12 +508,14 @@ function exportFile() {
 }
 
 async function importFile(file) {
+  // A question about the stored plan may come up at any step here. It must stay open: nothing is saved until it is answered.
+  const tell = (...args) => { if (!asking) notice(...args); };
   let next;
   try {
     if (file.size > MAX_FILE_BYTES) throw new Error('Too big');
     next = parse(await file.text());
   } catch {
-    notice('Файл не подходит. Нужен план, сохранённый здесь кнопкой «Сохранить файл».', [['Понятно', nothing]]);
+    tell('Файл не подходит. Нужен план, сохранённый здесь кнопкой «Сохранить файл».', [['Понятно', nothing]]);
     return;
   }
   const replaceWith = (other) => {
@@ -526,10 +529,10 @@ async function importFile(file) {
     if (asking) return;
     const before = plan;
     replaceWith(next);
-    notice('План из файла открыт.', [['Вернуть прежний', () => replaceWith(before)], ['Понятно', nothing]], { untilEdit: true });
+    tell('План из файла открыт.', [['Вернуть прежний', () => replaceWith(before)], ['Понятно', nothing]], { untilEdit: true });
   };
   if (isEmpty(plan)) accept();
-  else notice('Заменить текущий план планом из файла?', [['Заменить', accept], ['Оставить текущий', nothing]]);
+  else tell('Заменить текущий план планом из файла?', [['Заменить', accept], ['Оставить текущий', nothing]]);
 }
 
 $('export').onclick = exportFile;

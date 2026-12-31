@@ -4,21 +4,23 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SITE = fileURLToPath(new URL('../site', import.meta.url));
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const START_LIMIT = 15_000; // ms for Chrome to print its address
 
 export const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
 async function serve() {
   const server = createServer(async (request, response) => {
-    const name = request.url === '/' ? '/index.html' : request.url;
+    const path = join(SITE, request.url === '/' ? 'index.html' : request.url);
     try {
-      const body = await readFile(join(SITE, name));
-      response.writeHead(200, { 'content-type': TYPES[extname(name)] }).end(body);
+      if (!path.startsWith(SITE + sep)) throw new Error('Outside the site');
+      const body = await readFile(path);
+      response.writeHead(200, { 'content-type': TYPES[extname(path)] }).end(body);
     } catch {
       response.writeHead(404).end();
     }
@@ -62,10 +64,14 @@ export async function launch() {
   const address = await new Promise((found, failed) => {
     let log = '';
     chrome.once('error', failed);
+    chrome.once('exit', () => failed(new Error(`Chrome has stopped: ${log}`)));
+    const limit = setTimeout(() => chrome.kill(), START_LIMIT);
     chrome.stderr.on('data', (part) => {
       log += part;
       const match = log.match(/ws:\/\/\S+/);
-      if (match) found(match[0]);
+      if (!match) return;
+      clearTimeout(limit);
+      found(match[0]);
     });
   });
   const { send, listen } = await connect(address);
