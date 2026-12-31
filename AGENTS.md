@@ -20,4 +20,4 @@ How it works: `PROJECT_GRAPH.md`. Decisions: `docs/adr/`.
 
 ## Commands
 - Run: `python3 -m http.server 8099 --directory site`
-- Test: `node --test`, then `node e2e/check.mjs` (needs Chrome; not in CI)
+- Test: `node --test`, then `node e2e/check.mjs` (needs Chrome; not in CI; `1/3`, `2/3`, `3/3` run parts side by side)
