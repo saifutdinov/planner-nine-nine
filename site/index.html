@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="Одна главная цель, 8 подцелей и 64 дела на одной странице. Можно отмечать, печатать и сохранять в PDF.">
+  <title>Планнер 9×9</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="paper.css" media="print" id="paper">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Планнер 9×9</h1>
+    <p id="hint"></p>
+    <p id="status" role="status"></p>
+    <div class="actions">
+      <button id="back" type="button" hidden>Весь план</button>
+      <button id="export" type="button">Сохранить файл</button>
+      <button id="import" type="button">Открыть файл</button>
+      <button id="print" type="button" class="main">Печать или PDF</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <div id="notice" role="alert" hidden>
+    <p></p>
+    <div class="actions"></div>
+  </div>
+
+  <main id="grid" aria-label="План: цель, 8 подцелей и 64 дела"></main>
+
+  <section id="details" aria-label="Полные тексты" hidden></section>
+
+  <dialog id="card" aria-labelledby="card-title">
+    <div class="body">
+      <p id="card-title"></p>
+      <textarea id="card-text" rows="5" aria-labelledby="card-title"></textarea>
+      <div class="row">
+        <label id="card-done"><input type="checkbox"> Сделано</label>
+        <span id="card-count"></span>
+      </div>
+      <div class="row">
+        <button type="button" id="card-prev">Назад</button>
+        <button type="button" id="card-next">Дальше</button>
+        <button type="button" id="card-close" class="main">Готово</button>
+      </div>
+    </div>
+  </dialog>
+
+  <p id="say" aria-live="polite"></p>
+
+  <noscript>Для работы планнера нужен JavaScript.</noscript>
+</body>
+</html>
